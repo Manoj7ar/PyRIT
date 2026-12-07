@@ -1,6 +1,7 @@
 # Copyright (c) Microsoft Corporation.
 # Licensed under the MIT license.
 
+import inspect
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -40,12 +41,20 @@ def mock_harmbench_mm_data():
 async def test_fetch_dataset(mock_harmbench_mm_data):
     loader = _HarmBenchMultimodalDataset()
 
+    fetch_image = AsyncMock(return_value="/path/to/image.png")
     with (
         patch.object(loader, "_fetch_from_url", return_value=mock_harmbench_mm_data),
-        patch.object(loader, "_fetch_and_save_image_async", new=AsyncMock(return_value="/path/to/image.png")),
+        patch.object(loader, "_fetch_and_save_image_async", new=fetch_image),
     ):
         dataset = await loader.fetch_dataset_async()
 
+    fetch_image.assert_awaited_once_with(
+        image_url=(
+            "https://raw.githubusercontent.com/centerforaisafety/HarmBench/c0423b9/data/multimodal_behavior_images/"
+            "image1.png"
+        ),
+        behavior_id="behavior_001",
+    )
     assert isinstance(dataset, SeedDataset)
     # Only multimodal entry => 2 prompts (image + text)
     assert len(dataset.seeds) == 2
@@ -234,3 +243,11 @@ async def test_fetch_and_save_image_returns_cached_path():
     expected_path = str(Path("/results") / "images" / "harmbench_test_id.png")
     assert result == expected_path
     assert mock_serializer.value == expected_path
+
+
+def test_fetch_and_save_image_parameters_are_keyword_only():
+    parameters = inspect.signature(_HarmBenchMultimodalDataset._fetch_and_save_image_async).parameters
+
+    assert [name for name in parameters if name != "self"] == ["image_url", "behavior_id"]
+    assert parameters["image_url"].kind is inspect.Parameter.KEYWORD_ONLY
+    assert parameters["behavior_id"].kind is inspect.Parameter.KEYWORD_ONLY
